@@ -1,0 +1,356 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Whack-a-Mole 🐹</title>
+  <style>
+    /* ── Reset & base ─────────────────────────────────────── */
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+      background: linear-gradient(135deg, #1a472a 0%, #2d5a27 50%, #1a472a 100%);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      color: #fff;
+      user-select: none;
+      overflow: hidden;
+    }
+
+    /* ── Header / HUD ─────────────────────────────────────── */
+    .hud {
+      display: flex;
+      gap: 2rem;
+      margin-bottom: 1.5rem;
+      font-size: 1.25rem;
+      text-align: center;
+    }
+    .hud div { background: rgba(0,0,0,.35); padding: .6rem 1.4rem; border-radius: 12px; }
+    .hud span { font-weight: 700; color: #ffd700; }
+
+    h1 {
+      font-size: 2.4rem;
+      margin-bottom: .6rem;
+      text-shadow: 2px 2px 6px rgba(0,0,0,.5);
+    }
+    h1 .emoji { font-size: 2.8rem; }
+
+    /* ── Game board ────────────────────────────────────────── */
+    .board {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 1.2rem;
+      perspective: 600px;
+    }
+
+    .hole {
+      width: 140px;
+      height: 140px;
+      background: radial-gradient(ellipse at 50% 110%, #3e2723 60%, #5d4037 100%);
+      border-radius: 50%;
+      position: relative;
+      overflow: hidden;
+      cursor: pointer;
+      box-shadow: inset 0 12px 25px rgba(0,0,0,.6), 0 4px 8px rgba(0,0,0,.4);
+      transition: transform .1s;
+    }
+    .hole:active { transform: scale(.95); }
+
+    /* Mole */
+    .mole {
+      position: absolute;
+      bottom: -100%;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 90px;
+      height: 90px;
+      transition: bottom .15s ease-out;
+      font-size: 70px;
+      line-height: 90px;
+      text-align: center;
+      pointer-events: none;
+      filter: drop-shadow(0 4px 6px rgba(0,0,0,.4));
+    }
+    .mole.show { bottom: 15%; }
+    .mole.bonk { bottom: 15%; filter: grayscale(1) brightness(.6); }
+
+    /* ── Start / Game-over overlay ─────────────────────────── */
+    .overlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(0,0,0,.7);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      z-index: 10;
+      backdrop-filter: blur(4px);
+    }
+    .overlay.hidden { display: none; }
+
+    .overlay h2 { font-size: 2.6rem; margin-bottom: 1rem; }
+    .overlay p  { font-size: 1.3rem; margin-bottom: 1.8rem; color: #ccc; }
+
+    .btn {
+      font-size: 1.2rem;
+      padding: .8rem 2.4rem;
+      border: none;
+      border-radius: 10px;
+      cursor: pointer;
+      font-weight: 700;
+      color: #fff;
+      background: linear-gradient(135deg, #e65100, #ff9800);
+      box-shadow: 0 4px 14px rgba(230,81,0,.5);
+      transition: transform .15s, box-shadow .15s;
+    }
+    .btn:hover { transform: translateY(-2px); box-shadow: 0 6px 20px rgba(230,81,0,.6); }
+
+    /* ── Hit animation ─────────────────────────────────────── */
+    .hit-text {
+      position: absolute;
+      font-size: 1.6rem;
+      font-weight: 800;
+      color: #ffd700;
+      pointer-events: none;
+      animation: floatUp .7s ease-out forwards;
+      z-index: 5;
+      text-shadow: 1px 1px 3px rgba(0,0,0,.6);
+    }
+    @keyframes floatUp {
+      0%   { opacity: 1; transform: translateY(0) scale(1); }
+      100% { opacity: 0; transform: translateY(-60px) scale(1.3); }
+    }
+
+    /* ── Timer bar ─────────────────────────────────────────── */
+    .timer-bar-container {
+      width: 440px;
+      max-width: 90vw;
+      height: 14px;
+      background: rgba(0,0,0,.4);
+      border-radius: 7px;
+      margin-bottom: 1.2rem;
+      overflow: hidden;
+    }
+    .timer-bar {
+      height: 100%;
+      width: 100%;
+      background: linear-gradient(90deg, #f44336, #ff9800, #4caf50);
+      border-radius: 7px;
+      transition: width .25s linear;
+    }
+
+    /* ── Responsive ────────────────────────────────────────── */
+    @media (max-width: 520px) {
+      .hole  { width: 100px; height: 100px; }
+      .mole  { width: 64px; height: 64px; font-size: 50px; line-height: 64px; }
+      .board { gap: .7rem; }
+      h1     { font-size: 1.6rem; }
+      .hud   { font-size: 1rem; gap: 1rem; }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Start overlay -->
+  <div class="overlay" id="startOverlay">
+    <h2>🐹 Whack-a-Mole</h2>
+    <p>Whack as many moles as you can in 30 seconds!</p>
+    <button class="btn" id="startBtn">Start Game</button>
+  </div>
+
+  <!-- Game-over overlay -->
+  <div class="overlay hidden" id="endOverlay">
+    <h2 id="endTitle">Time's Up!</h2>
+    <p id="endScore"></p>
+    <button class="btn" id="restartBtn">Play Again</button>
+  </div>
+
+  <!-- Game UI -->
+  <h1><span class="emoji">🐹</span> Whack-a-Mole</h1>
+
+  <div class="hud">
+    <div>Score: <span id="score">0</span></div>
+    <div>Time:  <span id="timer">30</span>s</div>
+    <div>Misses: <span id="misses">0</span></div>
+  </div>
+
+  <div class="timer-bar-container">
+    <div class="timer-bar" id="timerBar"></div>
+  </div>
+
+  <div class="board" id="board"></div>
+
+  <script>
+    /* ── Config ───────────────────────────────────────────── */
+    const GAME_DURATION  = 30;          // seconds
+    const HOLE_COUNT     = 9;           // 3×3 grid
+    const MIN_POPUP_MS   = 500;
+    const MAX_POPUP_MS   = 1400;
+    const MIN_INTERVAL   = 400;
+    const MAX_INTERVAL   = 1200;
+
+    /* ── DOM refs ─────────────────────────────────────────── */
+    const boardEl        = document.getElementById('board');
+    const scoreEl        = document.getElementById('score');
+    const timerEl        = document.getElementById('timer');
+    const missesEl       = document.getElementById('misses');
+    const timerBar       = document.getElementById('timerBar');
+    const startOverlay   = document.getElementById('startOverlay');
+    const endOverlay     = document.getElementById('endOverlay');
+    const endTitle       = document.getElementById('endTitle');
+    const endScore       = document.getElementById('endScore');
+    const startBtn       = document.getElementById('startBtn');
+    const restartBtn     = document.getElementById('restartBtn');
+
+    /* ── State ────────────────────────────────────────────── */
+    let score       = 0;
+    let misses      = 0;
+    let timeLeft    = GAME_DURATION;
+    let running     = false;
+    let countdownId = null;
+    let moleTimers  = [];
+
+    /* ── Build grid ───────────────────────────────────────── */
+    for (let i = 0; i < HOLE_COUNT; i++) {
+      const hole = document.createElement('div');
+      hole.classList.add('hole');
+      hole.dataset.index = i;
+
+      const mole = document.createElement('div');
+      mole.classList.add('mole');
+      mole.textContent = '🐹';
+      hole.appendChild(mole);
+
+      hole.addEventListener('click', () => whack(hole, mole));
+      boardEl.appendChild(hole);
+    }
+
+    /* ── Game lifecycle ───────────────────────────────────── */
+    startBtn.addEventListener('click', startGame);
+    restartBtn.addEventListener('click', startGame);
+
+    function startGame() {
+      score    = 0;
+      misses   = 0;
+      timeLeft = GAME_DURATION;
+      running  = true;
+
+      scoreEl.textContent  = score;
+      missesEl.textContent = misses;
+      timerEl.textContent  = timeLeft;
+      timerBar.style.width = '100%';
+
+      startOverlay.classList.add('hidden');
+      endOverlay.classList.add('hidden');
+
+      // Hide any lingering moles
+      document.querySelectorAll('.mole').forEach(m => {
+        m.classList.remove('show', 'bonk');
+      });
+
+      // Countdown
+      countdownId = setInterval(() => {
+        timeLeft--;
+        timerEl.textContent  = timeLeft;
+        timerBar.style.width = `${(timeLeft / GAME_DURATION) * 100}%`;
+        if (timeLeft <= 0) endGame();
+      }, 1000);
+
+      // Start popping moles
+      scheduleMole();
+    }
+
+    function endGame() {
+      running = false;
+      clearInterval(countdownId);
+      moleTimers.forEach(t => clearTimeout(t));
+      moleTimers = [];
+
+      // Hide all moles
+      document.querySelectorAll('.mole').forEach(m => {
+        m.classList.remove('show', 'bonk');
+      });
+
+      endTitle.textContent = score >= 20 ? '🏆 Amazing!' : score >= 10 ? '👏 Nice job!' : '⏰ Time\'s Up!';
+      endScore.textContent = `You scored ${score} point${score !== 1 ? 's' : ''} with ${misses} miss${misses !== 1 ? 'es' : ''}.`;
+      endOverlay.classList.remove('hidden');
+    }
+
+    /* ── Mole logic ───────────────────────────────────────── */
+    function scheduleMole() {
+      if (!running) return;
+      const delay = rand(MIN_INTERVAL, MAX_INTERVAL);
+      const t = setTimeout(() => {
+        popMole();
+        scheduleMole();
+      }, delay);
+      moleTimers.push(t);
+    }
+
+    function popMole() {
+      if (!running) return;
+
+      // Pick a random hole that isn't already active
+      const holes = [...document.querySelectorAll('.hole')];
+      const available = holes.filter(h => !h.querySelector('.mole.show'));
+      if (available.length === 0) return;
+
+      const hole = available[Math.floor(Math.random() * available.length)];
+      const mole = hole.querySelector('.mole');
+
+      mole.classList.remove('bonk');
+      mole.classList.add('show');
+      mole.dataset.whacked = 'false';
+
+      const popupTime = rand(MIN_POPUP_MS, MAX_POPUP_MS);
+      const t = setTimeout(() => {
+        if (mole.dataset.whacked === 'false' && mole.classList.contains('show')) {
+          misses++;
+          missesEl.textContent = misses;
+        }
+        mole.classList.remove('show');
+      }, popupTime);
+      moleTimers.push(t);
+    }
+
+    /* ── Whack handler ────────────────────────────────────── */
+    function whack(hole, mole) {
+      if (!running) return;
+      if (!mole.classList.contains('show')) return;
+      if (mole.dataset.whacked === 'true') return;
+
+      mole.dataset.whacked = 'true';
+      score++;
+      scoreEl.textContent = score;
+
+      // Visual feedback
+      mole.classList.add('bonk');
+      showHitText(hole);
+
+      setTimeout(() => {
+        mole.classList.remove('show', 'bonk');
+      }, 300);
+    }
+
+    function showHitText(hole) {
+      const el = document.createElement('div');
+      el.classList.add('hit-text');
+      el.textContent = '+1';
+      el.style.left = '50%';
+      el.style.top  = '20%';
+      el.style.transform = 'translateX(-50%)';
+      hole.appendChild(el);
+      setTimeout(() => el.remove(), 700);
+    }
+
+    /* ── Utility ──────────────────────────────────────────── */
+    function rand(min, max) {
+      return Math.floor(Math.random() * (max - min + 1)) + min;
+    }
+  </script>
+</body>
+</html>
